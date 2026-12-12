@@ -12,7 +12,13 @@ import { getRecordKey } from './taskEngine';
 const STORAGE_KEY = 'dailyflow_v1_state';
 const CORRUPTED_BACKUP_KEY = 'dailyflow_corrupted_backup';
 
-export function createEmptyState(userName = 'Kaif'): DailyFlowState {
+export function createEmptyState(
+  userName = '',
+  nameConfigured = Boolean(userName.trim()),
+  onboardingSkipped = false
+): DailyFlowState {
+  const trimmed = userName.trim();
+  const hasName = trimmed.length > 0;
   return {
     version: 1,
     tasks: [],
@@ -21,14 +27,21 @@ export function createEmptyState(userName = 'Kaif'): DailyFlowState {
     habitLogs: {},
     customCategories: [],
     settings: {
-      userName,
+      userName: trimmed,
+      nameConfigured: hasName ? Boolean(nameConfigured) : Boolean(nameConfigured && onboardingSkipped),
+      onboardingSkipped: !hasName && Boolean(onboardingSkipped),
       weekStartsOn: 'monday',
       enableReminders: true,
     },
   };
 }
 
-export function createInitialSeedState(todayStr: string = toLocalDateStr()): DailyFlowState {
+export function createInitialSeedState(
+  todayStr: string = toLocalDateStr(),
+  userName = '',
+  nameConfigured = Boolean(userName.trim()),
+  onboardingSkipped = false
+): DailyFlowState {
   const startHistory = addDays(todayStr, -9);
   const nowIso = new Date().toISOString();
 
@@ -210,7 +223,11 @@ export function createInitialSeedState(todayStr: string = toLocalDateStr()): Dai
     habitLogs,
     customCategories: [],
     settings: {
-      userName: 'Kaif',
+      userName: userName.trim(),
+      nameConfigured: userName.trim()
+        ? Boolean(nameConfigured)
+        : Boolean(nameConfigured && onboardingSkipped),
+      onboardingSkipped: !userName.trim() && Boolean(onboardingSkipped),
       weekStartsOn: 'monday',
       enableReminders: true,
     },
@@ -358,6 +375,17 @@ export function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
       ? (obj.settings as Record<string, unknown>)
       : {};
 
+  const rawName = typeof rawSettings.userName === 'string' ? rawSettings.userName.trim() : '';
+  const hasExplicitFlag = typeof rawSettings.nameConfigured === 'boolean';
+  // Legacy builds hardcoded 'Kaif' with no nameConfigured flag: trigger one-time personalization
+  // without touching existing tasks/habits, while preserving any intentionally customized names.
+  const isLegacyDefault = !hasExplicitFlag && rawName === 'Kaif';
+  const resolvedName = isLegacyDefault ? '' : rawName;
+  const rawSkipped = Boolean(rawSettings.onboardingSkipped) && resolvedName.length === 0;
+  const nameConfigured = hasExplicitFlag
+    ? Boolean(rawSettings.nameConfigured) && (resolvedName.length > 0 || rawSkipped)
+    : resolvedName.length > 0;
+
   return {
     version: 1,
     tasks,
@@ -366,10 +394,9 @@ export function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
     habitLogs,
     customCategories,
     settings: {
-      userName:
-        typeof rawSettings.userName === 'string' && rawSettings.userName.trim()
-          ? rawSettings.userName.trim()
-          : 'Kaif',
+      userName: resolvedName,
+      nameConfigured,
+      onboardingSkipped: rawSkipped,
       weekStartsOn: rawSettings.weekStartsOn === 'sunday' ? 'sunday' : 'monday',
       enableReminders:
         typeof rawSettings.enableReminders === 'boolean' ? rawSettings.enableReminders : true,
@@ -406,7 +433,7 @@ export function loadDailyFlowStateWithMeta(
     } catch {
       // Ignore secondary storage errors
     }
-    const fallback = createEmptyState('Kaif');
+    const fallback = createEmptyState();
     return { state: fallback, source: 'corrupted-fallback' };
   }
 }

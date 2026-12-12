@@ -92,8 +92,8 @@ export function DashboardView({
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <p className="text-xs font-medium text-indigo-300">{formattedDate}</p>
-            <h1 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight">
-              {greeting}, {userName}!
+            <h1 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight break-words">
+              {userName.trim() ? `${greeting}, ${userName.trim()}!` : `${greeting}!`}
             </h1>
             <p className="text-sm sm:text-base text-slate-300">
               Let&apos;s make today productive.{' '}

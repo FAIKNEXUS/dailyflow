@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookOpen,
   CalendarDays,
   CheckSquare,
   Flame,
@@ -26,6 +27,7 @@ const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: type
   { id: 'habits', label: 'Daily Habits', shortLabel: 'Habits', icon: Flame },
   { id: 'calendar', label: 'Calendar', shortLabel: 'Calendar', icon: CalendarDays },
   { id: 'analytics', label: 'Analytics', shortLabel: 'Stats', icon: BarChart3 },
+  { id: 'guide', label: 'How to Use', shortLabel: 'Guide', icon: BookOpen },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 
@@ -119,7 +121,7 @@ export function SidebarNav({
             )}
 
             <div className="px-2 flex items-center justify-between text-xs text-slate-400">
-              <span className="truncate max-w-[130px]">{userName}</span>
+              <span className="truncate max-w-[130px]">{userName.trim() || 'Personal'}</span>
               <span className="font-mono-num text-slate-500">Press N</span>
             </div>
           </div>
@@ -131,7 +133,7 @@ export function SidebarNav({
         aria-label="Mobile Navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#070b17]/92 backdrop-blur-xl border-t border-white/[0.09] px-2 py-1.5"
       >
-        <div className="grid grid-cols-6 gap-1 max-w-xl mx-auto">
+        <div className="grid grid-cols-7 gap-0.5 max-w-xl mx-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeSection === item.id;
@@ -140,7 +142,7 @@ export function SidebarNav({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[11px] font-medium transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                className={`flex flex-col items-center justify-center py-1.5 px-0.5 rounded-xl text-[10px] sm:text-[11px] font-medium transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                   isActive
                     ? 'text-white bg-white/[0.09]'
                     : 'text-slate-400 hover:text-slate-200'

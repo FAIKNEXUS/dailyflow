@@ -4,6 +4,7 @@ export type NavSection =
   | 'habits'
   | 'calendar'
   | 'analytics'
+  | 'guide'
   | 'settings';
 
 export type TaskPriority = 'low' | 'medium' | 'high';
@@ -56,6 +57,8 @@ export interface Habit {
 
 export interface UserSettings {
   userName: string;
+  nameConfigured?: boolean;
+  onboardingSkipped?: boolean;
   weekStartsOn: 'monday' | 'sunday';
   enableReminders: boolean;
 }

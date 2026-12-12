@@ -5,8 +5,9 @@ import { FaiknexusBranding } from './components/FaiknexusBranding';
 import { HabitFormPayload, HabitModal } from './components/HabitModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SidebarNav } from './components/SidebarNav';
-import { TaskFormPayload, TaskModal } from './components/TaskModal';
+import { TaskModal, TaskFormPayload } from './components/TaskModal';
 import { ToastContainer } from './components/ToastContainer';
+import { WelcomeModal } from './components/WelcomeModal';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   DailyFlowState,
@@ -36,6 +37,7 @@ import {
 import { AnalyticsView } from './views/AnalyticsView';
 import { CalendarView } from './views/CalendarView';
 import { DashboardView } from './views/DashboardView';
+import { GuideView } from './views/GuideView';
 import { HabitsView } from './views/HabitsView';
 import { SettingsView } from './views/SettingsView';
 import { TasksView } from './views/TasksView';
@@ -62,6 +64,7 @@ const VALID_SECTIONS: NavSection[] = [
   'habits',
   'calendar',
   'analytics',
+  'guide',
   'settings',
 ];
 
@@ -287,11 +290,16 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [state.tasks, state.taskCompletions, state.settings.enableReminders, pushToast]);
 
+  const needsNameSetup =
+    !state.settings.nameConfigured &&
+    !state.settings.onboardingSkipped &&
+    !state.settings.userName.trim();
+
   // Global keyboard shortcut: press 'N' outside inputs to create a task
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (taskModalOpen || habitModalOpen || pendingConfirm) return;
+      if (needsNameSetup || taskModalOpen || habitModalOpen || pendingConfirm) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -309,7 +317,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [taskModalOpen, habitModalOpen, pendingConfirm, todayStr]);
+  }, [needsNameSetup, taskModalOpen, habitModalOpen, pendingConfirm, todayStr]);
 
   const categories = useMemo(
     () => getAllCategories(state.customCategories),
@@ -495,6 +503,33 @@ export default function App() {
     pushToast('Settings saved', undefined, 'success');
   };
 
+  const handleCompleteOnboarding = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        userName: trimmed,
+        nameConfigured: true,
+        onboardingSkipped: false,
+      },
+    }));
+    pushToast(`Welcome, ${trimmed}`, 'Your DAILYFLOW workspace is ready.', 'success');
+  };
+
+  const handleSkipOnboarding = () => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        userName: '',
+        nameConfigured: true,
+        onboardingSkipped: true,
+      },
+    }));
+  };
+
   const handleExportData = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -568,11 +603,24 @@ export default function App() {
       );
     } else if (pendingConfirm.kind === 'reset-demo') {
       void idbCreateSnapshot('before-reset-demo', state);
-      setState(createInitialSeedState(todayStr));
+      setState(
+        createInitialSeedState(
+          todayStr,
+          state.settings.userName,
+          Boolean(state.settings.nameConfigured),
+          Boolean(state.settings.onboardingSkipped)
+        )
+      );
       pushToast('Starter data restored', 'Sample tasks and habits have been reset.', 'info');
     } else if (pendingConfirm.kind === 'clear-all') {
       void idbCreateSnapshot('before-clear-all', state);
-      setState(createEmptyState(state.settings.userName));
+      setState(
+        createEmptyState(
+          state.settings.userName,
+          Boolean(state.settings.nameConfigured),
+          Boolean(state.settings.onboardingSkipped)
+        )
+      );
       pushToast('All data cleared', 'Started with a clean workspace.', 'info');
     }
     setPendingConfirm(null);
@@ -753,6 +801,13 @@ export default function App() {
 
           {activeSection === 'analytics' && <AnalyticsView state={state} todayStr={todayStr} />}
 
+          {activeSection === 'guide' && (
+            <GuideView
+              onBackToDashboard={() => navigateToSection('dashboard')}
+              onNavigate={navigateToSection}
+            />
+          )}
+
           {activeSection === 'settings' && (
             <SettingsView
               state={state}
@@ -799,6 +854,12 @@ export default function App() {
         tone={confirmDialogCopy.tone}
         onConfirm={handleConfirmAction}
         onCancel={() => setPendingConfirm(null)}
+      />
+
+      <WelcomeModal
+        isOpen={needsNameSetup}
+        onComplete={handleCompleteOnboarding}
+        onSkip={handleSkipOnboarding}
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />

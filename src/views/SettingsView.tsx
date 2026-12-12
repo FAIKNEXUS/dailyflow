@@ -52,7 +52,7 @@ export function SettingsView({
       return;
     }
     setNameError('');
-    onUpdateSettings({ userName: trimmed });
+    onUpdateSettings({ userName: trimmed, nameConfigured: true, onboardingSkipped: false });
   };
 
   const handleAddCat = (e: FormEvent) => {
@@ -121,7 +121,8 @@ export function SettingsView({
                   setNameInput(e.target.value);
                   if (nameError) setNameError('');
                 }}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-indigo-400"
+                placeholder="Enter a display name (optional)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
               />
             </div>
             <button
