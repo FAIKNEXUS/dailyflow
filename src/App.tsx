@@ -1,0 +1,592 @@
+import { Plus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { HabitFormPayload, HabitModal } from './components/HabitModal';
+import { SidebarNav } from './components/SidebarNav';
+import { TaskFormPayload, TaskModal } from './components/TaskModal';
+import { ToastContainer } from './components/ToastContainer';
+import {
+  DailyFlowState,
+  Habit,
+  NavSection,
+  Task,
+  TaskPriority,
+  ToastMessage,
+  UserSettings,
+} from './types/dailyflow';
+import { toLocalDateStr } from './utils/dateUtils';
+import {
+  createEmptyState,
+  createInitialSeedState,
+  getAllCategories,
+  loadDailyFlowState,
+  saveDailyFlowState,
+} from './utils/storage';
+import {
+  getOccurrencesForDate,
+  getRecordKey,
+  getUpcomingOccurrences,
+} from './utils/taskEngine';
+import { AnalyticsView } from './views/AnalyticsView';
+import { CalendarView } from './views/CalendarView';
+import { DashboardView } from './views/DashboardView';
+import { HabitsView } from './views/HabitsView';
+import { SettingsView } from './views/SettingsView';
+import { TasksView } from './views/TasksView';
+
+type PendingConfirm =
+  | { kind: 'delete-task'; task: Task }
+  | { kind: 'delete-habit'; habit: Habit }
+  | { kind: 'reset-demo' }
+  | { kind: 'clear-all' };
+
+export default function App() {
+  const [todayStr, setTodayStr] = useState<string>(() => toLocalDateStr());
+  const [state, setState] = useState<DailyFlowState>(() => loadDailyFlowState(toLocalDateStr()));
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+
+  // Modals & Confirmation state
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [taskDefaultDate, setTaskDefaultDate] = useState<string | undefined>(undefined);
+
+  const [habitModalOpen, setHabitModalOpen] = useState(false);
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const firedRemindersRef = useRef<Set<string>>(new Set());
+
+  const pushToast = useCallback(
+    (title: string, description?: string, variant: ToastMessage['variant'] = 'success') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Auto-persist every state change to localStorage
+  useEffect(() => {
+    saveDailyFlowState(state);
+  }, [state]);
+
+  // Keep todayStr updated across midnight & check task reminders every 30s
+  useEffect(() => {
+    const checkClockAndReminders = () => {
+      const now = new Date();
+      const currentDay = toLocalDateStr(now);
+      setTodayStr((prev) => (prev !== currentDay ? currentDay : prev));
+
+      if (!state.settings.enableReminders) return;
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const currentHHMM = `${hh}:${mm}`;
+
+      const todaysOccs = getOccurrencesForDate(
+        state.tasks,
+        currentDay,
+        currentDay,
+        state.taskCompletions
+      );
+
+      for (const occ of todaysOccs) {
+        if (
+          occ.status === 'pending' &&
+          occ.task.reminderTime &&
+          occ.task.reminderTime === currentHHMM
+        ) {
+          const reminderKey = `${occ.task.id}::${currentDay}::${currentHHMM}`;
+          if (!firedRemindersRef.current.has(reminderKey)) {
+            firedRemindersRef.current.add(reminderKey);
+            pushToast(`Reminder: ${occ.task.title}`, `Scheduled for ${occ.task.time || currentHHMM}`, 'warning');
+            if ('Notification' in window && Notification.permission === 'granted') {
+              try {
+                new Notification(`DAILYFLOW Reminder`, {
+                  body: occ.task.title,
+                });
+              } catch {
+                // Ignore Notification errors
+              }
+            }
+          }
+        }
+      }
+    };
+
+    checkClockAndReminders();
+    const timer = window.setInterval(checkClockAndReminders, 30000);
+    return () => window.clearInterval(timer);
+  }, [state.tasks, state.taskCompletions, state.settings.enableReminders, pushToast]);
+
+  // Global keyboard shortcut: press 'N' outside inputs to create a task
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'n' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (taskModalOpen || habitModalOpen || pendingConfirm) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setEditingTask(null);
+      setTaskDefaultDate(todayStr);
+      setTaskModalOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [taskModalOpen, habitModalOpen, pendingConfirm, todayStr]);
+
+  const categories = useMemo(
+    () => getAllCategories(state.customCategories),
+    [state.customCategories]
+  );
+
+  const todayOccurrences = useMemo(
+    () => getOccurrencesForDate(state.tasks, todayStr, todayStr, state.taskCompletions),
+    [state.tasks, todayStr, state.taskCompletions]
+  );
+
+  const pendingTodayCount = useMemo(
+    () => todayOccurrences.filter((o) => o.status === 'pending').length,
+    [todayOccurrences]
+  );
+
+  const upcomingGroups = useMemo(
+    () => getUpcomingOccurrences(state.tasks, todayStr, state.taskCompletions, 7),
+    [state.tasks, todayStr, state.taskCompletions]
+  );
+
+  // Handlers
+  const openNewTaskModal = (defaultDate?: string) => {
+    setEditingTask(null);
+    setTaskDefaultDate(defaultDate || todayStr);
+    setTaskModalOpen(true);
+  };
+
+  const openEditTaskModal = (task: Task) => {
+    setEditingTask(task);
+    setTaskDefaultDate(task.scheduledDate);
+    setTaskModalOpen(true);
+  };
+
+  const handleSaveTask = (payload: TaskFormPayload, editingTaskId?: string) => {
+    if (editingTaskId) {
+      setState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === editingTaskId
+            ? {
+                ...t,
+                ...payload,
+              }
+            : t
+        ),
+      }));
+      pushToast('Task updated', payload.title, 'info');
+    } else {
+      const newTask: Task = {
+        id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ...payload,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        tasks: [newTask, ...prev.tasks],
+      }));
+      pushToast('Task added', newTask.title, 'success');
+    }
+  };
+
+  const handleQuickCreateTask = (payload: {
+    title: string;
+    category: string;
+    priority: TaskPriority;
+    scheduledDate: string;
+  }) => {
+    const newTask: Task = {
+      id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: payload.title,
+      description: '',
+      time: '',
+      category: payload.category,
+      priority: payload.priority,
+      recurrence: 'once',
+      scheduledDate: payload.scheduledDate,
+      repeatDays: [],
+      reminderTime: '',
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      tasks: [newTask, ...prev.tasks],
+    }));
+    pushToast('Task added', newTask.title, 'success');
+  };
+
+  const handleToggleTask = (task: Task, dateStr: string) => {
+    const key = getRecordKey(task.id, dateStr);
+    const wasCompleted = Boolean(state.taskCompletions[key]);
+
+    setState((prev) => {
+      const nextCompletions = { ...prev.taskCompletions };
+      if (nextCompletions[key]) {
+        delete nextCompletions[key];
+      } else {
+        nextCompletions[key] = new Date().toISOString();
+      }
+      return {
+        ...prev,
+        taskCompletions: nextCompletions,
+      };
+    });
+
+    if (!wasCompleted) {
+      pushToast('Task completed', task.title, 'success');
+    }
+  };
+
+  const handleSaveHabit = (payload: HabitFormPayload, editingHabitId?: string) => {
+    if (editingHabitId) {
+      setState((prev) => ({
+        ...prev,
+        habits: prev.habits.map((h) =>
+          h.id === editingHabitId ? { ...h, ...payload } : h
+        ),
+      }));
+      pushToast('Habit updated', payload.title, 'info');
+    } else {
+      const newHabit: Habit = {
+        id: `habit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ...payload,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        habits: [...prev.habits, newHabit],
+      }));
+      pushToast('Habit created', newHabit.title, 'success');
+    }
+  };
+
+  const handleToggleHabit = (habit: Habit, dateStr: string) => {
+    const key = getRecordKey(habit.id, dateStr);
+    const wasDone = Boolean(state.habitLogs[key]);
+
+    setState((prev) => {
+      const nextLogs = { ...prev.habitLogs };
+      if (nextLogs[key]) {
+        delete nextLogs[key];
+      } else {
+        nextLogs[key] = new Date().toISOString();
+      }
+      return {
+        ...prev,
+        habitLogs: nextLogs,
+      };
+    });
+
+    if (!wasDone && dateStr === todayStr) {
+      pushToast('Habit checked off', habit.title, 'success');
+    }
+  };
+
+  const handleAddCategory = (categoryName: string) => {
+    const trimmed = categoryName.trim();
+    if (!trimmed) return;
+    if (categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) return;
+    setState((prev) => ({
+      ...prev,
+      customCategories: [...prev.customCategories, trimmed],
+    }));
+    pushToast('Category added', trimmed, 'info');
+  };
+
+  const handleRemoveCategory = (categoryName: string) => {
+    setState((prev) => ({
+      ...prev,
+      customCategories: prev.customCategories.filter((c) => c !== categoryName),
+    }));
+    pushToast('Category removed', categoryName, 'info');
+  };
+
+  const handleUpdateSettings = (next: Partial<UserSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        ...next,
+      },
+    }));
+    pushToast('Settings saved', undefined, 'success');
+  };
+
+  const handleExportData = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dailyflow-backup-${todayStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast('Backup exported', `dailyflow-backup-${todayStr}.json`, 'success');
+  };
+
+  const handleImportData = (rawJson: string) => {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tasks)) {
+        pushToast('Invalid backup file', 'Expected a valid DAILYFLOW JSON export.', 'warning');
+        return;
+      }
+      setState({
+        version: 1,
+        tasks: parsed.tasks,
+        taskCompletions: parsed.taskCompletions || {},
+        habits: Array.isArray(parsed.habits) ? parsed.habits : [],
+        habitLogs: parsed.habitLogs || {},
+        customCategories: Array.isArray(parsed.customCategories) ? parsed.customCategories : [],
+        settings: {
+          userName: parsed.settings?.userName || state.settings.userName,
+          weekStartsOn: parsed.settings?.weekStartsOn === 'sunday' ? 'sunday' : 'monday',
+          enableReminders:
+            typeof parsed.settings?.enableReminders === 'boolean'
+              ? parsed.settings.enableReminders
+              : true,
+        },
+      });
+      pushToast('Backup restored', 'Your tasks, habits, and history have been loaded.', 'success');
+    } catch {
+      pushToast('Import failed', 'Could not parse JSON file.', 'warning');
+    }
+  };
+
+  const handleConfirmAction = () => {
+    if (!pendingConfirm) return;
+    if (pendingConfirm.kind === 'delete-task') {
+      const taskToDelete = pendingConfirm.task;
+      setState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.filter((t) => t.id !== taskToDelete.id),
+      }));
+      pushToast('Task deleted', taskToDelete.title, 'info');
+    } else if (pendingConfirm.kind === 'delete-habit') {
+      const habitToDelete = pendingConfirm.habit;
+      setState((prev) => ({
+        ...prev,
+        habits: prev.habits.filter((h) => h.id !== habitToDelete.id),
+      }));
+      pushToast('Habit deleted', habitToDelete.title, 'info');
+    } else if (pendingConfirm.kind === 'reset-demo') {
+      setState(createInitialSeedState(todayStr));
+      pushToast('Starter data restored', 'Sample tasks and habits have been reset.', 'info');
+    } else if (pendingConfirm.kind === 'clear-all') {
+      setState(createEmptyState(state.settings.userName));
+      pushToast('All data cleared', 'Started with a clean workspace.', 'info');
+    }
+    setPendingConfirm(null);
+  };
+
+  const confirmDialogCopy = useMemo(() => {
+    if (!pendingConfirm) return { title: '', message: '', label: 'Confirm' };
+    if (pendingConfirm.kind === 'delete-task') {
+      return {
+        title: 'Delete Task',
+        message: `Are you sure you want to delete "${pendingConfirm.task.title}"? This removes its schedule rule permanently.`,
+        label: 'Delete Task',
+      };
+    }
+    if (pendingConfirm.kind === 'delete-habit') {
+      return {
+        title: 'Delete Habit',
+        message: `Are you sure you want to delete "${pendingConfirm.habit.title}" and its streak history?`,
+        label: 'Delete Habit',
+      };
+    }
+    if (pendingConfirm.kind === 'reset-demo') {
+      return {
+        title: 'Restore Starter Data',
+        message:
+          'This will replace your current tasks and habits with the starter sample dataset. Export a backup first if you want to keep current records.',
+        label: 'Restore Data',
+      };
+    }
+    return {
+      title: 'Clear All Workspace Data',
+      message:
+        'This will permanently remove all tasks, habits, and completion history from local storage.',
+      label: 'Clear Everything',
+    };
+  }, [pendingConfirm]);
+
+  return (
+    <div className="df-canvas min-h-screen text-slate-100 flex flex-col lg:flex-row">
+      {/* Sidebar & Mobile Bottom Navigation */}
+      <SidebarNav
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        onOpenNewTask={() => openNewTaskModal(todayStr)}
+        pendingTodayCount={pendingTodayCount}
+        userName={state.settings.userName}
+      />
+
+      {/* Main Viewport */}
+      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-8">
+        {/* Non-sticky Compact Mobile Header */}
+        <header className="lg:hidden flex items-center justify-between gap-4 px-4 pt-4 pb-2">
+          <button
+            type="button"
+            onClick={() => setActiveSection('dashboard')}
+            className="flex items-center gap-2 text-left"
+          >
+            <span className="w-7 h-7 rounded-lg df-accent-gradient flex items-center justify-center text-white font-display font-bold text-xs">
+              DF
+            </span>
+            <span className="font-display font-bold tracking-tight text-base text-white">
+              DAILYFLOW
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openNewTaskModal(todayStr)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl df-accent-gradient text-xs font-medium text-white whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Task</span>
+          </button>
+        </header>
+
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 lg:pt-7">
+          {activeSection === 'dashboard' && (
+            <DashboardView
+              userName={state.settings.userName}
+              todayStr={todayStr}
+              todayOccurrences={todayOccurrences}
+              upcomingGroups={upcomingGroups}
+              habits={state.habits}
+              habitLogs={state.habitLogs}
+              onToggleTask={handleToggleTask}
+              onEditTask={openEditTaskModal}
+              onDeleteTask={(task) => setPendingConfirm({ kind: 'delete-task', task })}
+              onOpenNewTask={() => openNewTaskModal(todayStr)}
+              onQuickAddTask={(title) =>
+                handleQuickCreateTask({
+                  title,
+                  category: 'Personal',
+                  priority: 'medium',
+                  scheduledDate: todayStr,
+                })
+              }
+              onToggleHabit={handleToggleHabit}
+              onNavigate={setActiveSection}
+            />
+          )}
+
+          {activeSection === 'tasks' && (
+            <TasksView
+              tasks={state.tasks}
+              taskCompletions={state.taskCompletions}
+              todayStr={todayStr}
+              categories={categories}
+              onAddCategory={handleAddCategory}
+              onToggleTask={handleToggleTask}
+              onEditTask={openEditTaskModal}
+              onDeleteTask={(task) => setPendingConfirm({ kind: 'delete-task', task })}
+              onOpenNewTask={(date) => openNewTaskModal(date)}
+              onQuickCreateTask={handleQuickCreateTask}
+            />
+          )}
+
+          {activeSection === 'habits' && (
+            <HabitsView
+              habits={state.habits}
+              habitLogs={state.habitLogs}
+              todayStr={todayStr}
+              onToggleHabit={handleToggleHabit}
+              onOpenNewHabit={() => {
+                setEditingHabit(null);
+                setHabitModalOpen(true);
+              }}
+              onEditHabit={(habit) => {
+                setEditingHabit(habit);
+                setHabitModalOpen(true);
+              }}
+              onDeleteHabit={(habit) => setPendingConfirm({ kind: 'delete-habit', habit })}
+            />
+          )}
+
+          {activeSection === 'calendar' && (
+            <CalendarView
+              tasks={state.tasks}
+              taskCompletions={state.taskCompletions}
+              todayStr={todayStr}
+              weekStartsOn={state.settings.weekStartsOn}
+              onToggleTask={handleToggleTask}
+              onEditTask={openEditTaskModal}
+              onDeleteTask={(task) => setPendingConfirm({ kind: 'delete-task', task })}
+              onOpenNewTaskForDate={(dateStr) => openNewTaskModal(dateStr)}
+            />
+          )}
+
+          {activeSection === 'analytics' && <AnalyticsView state={state} todayStr={todayStr} />}
+
+          {activeSection === 'settings' && (
+            <SettingsView
+              state={state}
+              onUpdateSettings={handleUpdateSettings}
+              onAddCategory={handleAddCategory}
+              onRemoveCategory={handleRemoveCategory}
+              onExportData={handleExportData}
+              onImportData={handleImportData}
+              onRequestResetDemo={() => setPendingConfirm({ kind: 'reset-demo' })}
+              onRequestStartBlank={() => setPendingConfirm({ kind: 'clear-all' })}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Modals & Toasts */}
+      <TaskModal
+        isOpen={taskModalOpen}
+        editingTask={editingTask}
+        defaultDate={taskDefaultDate}
+        categories={categories}
+        onAddCategory={handleAddCategory}
+        onSave={handleSaveTask}
+        onClose={() => setTaskModalOpen(false)}
+      />
+
+      <HabitModal
+        isOpen={habitModalOpen}
+        editingHabit={editingHabit}
+        categories={categories}
+        onSave={handleSaveHabit}
+        onClose={() => setHabitModalOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingConfirm)}
+        title={confirmDialogCopy.title}
+        message={confirmDialogCopy.message}
+        confirmLabel={confirmDialogCopy.label}
+        onConfirm={handleConfirmAction}
+        onCancel={() => setPendingConfirm(null)}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}

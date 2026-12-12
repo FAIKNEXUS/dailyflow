@@ -1,0 +1,6 @@
+{
+  "name": "DAILYFLOW",
+  "description": "Personal daily life manager for tasks, recurring routines, habits, calendar history, and productivity analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
