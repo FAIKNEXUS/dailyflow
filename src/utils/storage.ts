@@ -1,8 +1,16 @@
-import { DailyFlowState, DEFAULT_CATEGORIES, Habit, Task } from '../types/dailyflow';
+import {
+  DailyFlowState,
+  DEFAULT_CATEGORIES,
+  Habit,
+  RecurrenceType,
+  Task,
+  TaskPriority,
+} from '../types/dailyflow';
 import { addDays, toLocalDateStr } from './dateUtils';
 import { getRecordKey } from './taskEngine';
 
 const STORAGE_KEY = 'dailyflow_v1_state';
+const CORRUPTED_BACKUP_KEY = 'dailyflow_corrupted_backup';
 
 export function createEmptyState(userName = 'Kaif'): DailyFlowState {
   return {
@@ -73,7 +81,7 @@ export function createInitialSeedState(todayStr: string = toLocalDateStr()): Dai
       priority: 'medium',
       recurrence: 'weekly',
       scheduledDate: startHistory,
-      repeatDays: [1, 3, 5, 6], // Mon, Wed, Fri, Sat
+      repeatDays: [1, 3, 5, 6],
       reminderTime: '',
       createdAt: nowIso,
     },
@@ -112,29 +120,24 @@ export function createInitialSeedState(todayStr: string = toLocalDateStr()): Dai
       priority: 'medium',
       recurrence: 'weekly',
       scheduledDate: startHistory,
-      repeatDays: [0, 2, 4], // Sun, Tue, Thu
+      repeatDays: [0, 2, 4],
       reminderTime: '',
       createdAt: nowIso,
     },
   ];
 
-  // Realistic completion history over the past 9 days + partial progress today
   const taskCompletions: Record<string, string> = {};
   for (let offset = -9; offset <= -1; offset++) {
     const d = addDays(todayStr, offset);
-    // Morning workout completed most days
     if (offset !== -4) {
       taskCompletions[getRecordKey('task-morning-workout', d)] = nowIso;
     }
-    // Deep study completed 7 of 9 days
     if (offset !== -6 && offset !== -2) {
       taskCompletions[getRecordKey('task-deep-study', d)] = nowIso;
     }
-    // Evening walk completed ~6 of 9 days
     if (offset % 3 !== 0) {
       taskCompletions[getRecordKey('task-evening-walk', d)] = nowIso;
     }
-    // Weekly review & cardio on days they occurred
     if (offset !== -3) {
       taskCompletions[getRecordKey('task-weekly-review', d)] = nowIso;
     }
@@ -142,7 +145,6 @@ export function createInitialSeedState(todayStr: string = toLocalDateStr()): Dai
       taskCompletions[getRecordKey('task-cardio-session', d)] = nowIso;
     }
   }
-  // Partial completion today so today's dashboard shows active progress immediately
   taskCompletions[getRecordKey('task-morning-workout', todayStr)] = nowIso;
   taskCompletions[getRecordKey('task-deep-study', todayStr)] = nowIso;
 
@@ -215,44 +217,98 @@ export function createInitialSeedState(todayStr: string = toLocalDateStr()): Dai
   };
 }
 
-function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
-  if (!raw || typeof raw !== 'object') {
+function isValidDateStr(val: unknown): val is string {
+  return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val);
+}
+
+function normalizePriority(val: unknown): TaskPriority {
+  if (val === 'low' || val === 'medium' || val === 'high') return val;
+  return 'medium';
+}
+
+function normalizeRecurrence(val: unknown): RecurrenceType {
+  if (val === 'once' || val === 'daily' || val === 'weekly') return val;
+  return 'once';
+}
+
+function sanitizeStringRecord(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k === 'string' && k.includes('::') && typeof v === 'string') {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
+
+export function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return createInitialSeedState(todayStr);
   }
   const obj = raw as Record<string, unknown>;
+  const nowIso = new Date().toISOString();
 
   const tasks: Task[] = Array.isArray(obj.tasks)
-    ? obj.tasks.filter(
-        (t): t is Task =>
-          Boolean(t) &&
-          typeof t === 'object' &&
-          typeof (t as Task).id === 'string' &&
-          typeof (t as Task).title === 'string'
-      )
+    ? obj.tasks
+        .filter(
+          (t): t is Record<string, unknown> =>
+            Boolean(t) &&
+            typeof t === 'object' &&
+            typeof (t as Record<string, unknown>).id === 'string' &&
+            typeof (t as Record<string, unknown>).title === 'string' &&
+            String((t as Record<string, unknown>).title).trim().length > 0
+        )
+        .map((t) => ({
+          id: String(t.id),
+          title: String(t.title).trim(),
+          description: typeof t.description === 'string' ? t.description : '',
+          time: typeof t.time === 'string' ? t.time : '',
+          category:
+            typeof t.category === 'string' && t.category.trim() ? t.category.trim() : 'Personal',
+          priority: normalizePriority(t.priority),
+          recurrence: normalizeRecurrence(t.recurrence),
+          scheduledDate: isValidDateStr(t.scheduledDate) ? t.scheduledDate : todayStr,
+          repeatDays: Array.isArray(t.repeatDays)
+            ? t.repeatDays.filter((d): d is number => typeof d === 'number' && d >= 0 && d <= 6)
+            : [],
+          reminderTime: typeof t.reminderTime === 'string' ? t.reminderTime : '',
+          createdAt: typeof t.createdAt === 'string' ? t.createdAt : nowIso,
+        }))
     : [];
 
   const habits: Habit[] = Array.isArray(obj.habits)
-    ? obj.habits.filter(
-        (h): h is Habit =>
-          Boolean(h) &&
-          typeof h === 'object' &&
-          typeof (h as Habit).id === 'string' &&
-          typeof (h as Habit).title === 'string'
-      )
+    ? obj.habits
+        .filter(
+          (h): h is Record<string, unknown> =>
+            Boolean(h) &&
+            typeof h === 'object' &&
+            typeof (h as Record<string, unknown>).id === 'string' &&
+            typeof (h as Record<string, unknown>).title === 'string' &&
+            String((h as Record<string, unknown>).title).trim().length > 0
+        )
+        .map((h) => ({
+          id: String(h.id),
+          title: String(h.title).trim(),
+          description: typeof h.description === 'string' ? h.description : '',
+          targetTime: typeof h.targetTime === 'string' ? h.targetTime : '',
+          category:
+            typeof h.category === 'string' && h.category.trim() ? h.category.trim() : 'Personal',
+          createdAt: typeof h.createdAt === 'string' ? h.createdAt : nowIso,
+        }))
     : [];
 
-  const taskCompletions: Record<string, string> =
-    obj.taskCompletions && typeof obj.taskCompletions === 'object'
-      ? (obj.taskCompletions as Record<string, string>)
-      : {};
-
-  const habitLogs: Record<string, string> =
-    obj.habitLogs && typeof obj.habitLogs === 'object'
-      ? (obj.habitLogs as Record<string, string>)
-      : {};
+  const taskCompletions = sanitizeStringRecord(obj.taskCompletions);
+  const habitLogs = sanitizeStringRecord(obj.habitLogs);
 
   const customCategories: string[] = Array.isArray(obj.customCategories)
-    ? obj.customCategories.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    ? Array.from(
+        new Set(
+          obj.customCategories
+            .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+            .map((c) => c.trim())
+        )
+      )
     : [];
 
   const rawSettings =
@@ -279,28 +335,95 @@ function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
   };
 }
 
-export function loadDailyFlowState(todayStr: string = toLocalDateStr()): DailyFlowState {
+export interface LoadStateResult {
+  state: DailyFlowState;
+  source: 'localStorage' | 'seed' | 'corrupted-fallback';
+}
+
+export function loadDailyFlowStateWithMeta(
+  todayStr: string = toLocalDateStr()
+): LoadStateResult {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw === null) {
       const seed = createInitialSeedState(todayStr);
       saveDailyFlowState(seed);
-      return seed;
+      return { state: seed, source: 'seed' };
     }
     const parsed = JSON.parse(raw);
-    return sanitizeState(parsed, todayStr);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Stored state is not an object');
+    }
+    return { state: sanitizeState(parsed, todayStr), source: 'localStorage' };
   } catch {
-    const fallback = createInitialSeedState(todayStr);
-    saveDailyFlowState(fallback);
-    return fallback;
+    try {
+      const broken = window.localStorage.getItem(STORAGE_KEY);
+      if (broken !== null) {
+        window.localStorage.setItem(CORRUPTED_BACKUP_KEY, broken);
+      }
+    } catch {
+      // Ignore secondary storage errors
+    }
+    const fallback = createEmptyState('Kaif');
+    return { state: fallback, source: 'corrupted-fallback' };
   }
 }
 
-export function saveDailyFlowState(state: DailyFlowState): void {
+export function loadDailyFlowState(todayStr: string = toLocalDateStr()): DailyFlowState {
+  return loadDailyFlowStateWithMeta(todayStr).state;
+}
+
+export function saveDailyFlowState(state: DailyFlowState): boolean {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore storage quota errors gracefully
+    return false;
+  }
+}
+
+export interface BackupValidationResult {
+  ok: boolean;
+  error?: string;
+  state?: DailyFlowState;
+  summary?: {
+    taskCount: number;
+    habitCount: number;
+    completionCount: number;
+    habitLogCount: number;
+  };
+}
+
+export function validateAndParseBackup(
+  rawJson: string,
+  todayStr: string = toLocalDateStr()
+): BackupValidationResult {
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'Backup file must contain a JSON object.' };
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (!Array.isArray(obj.tasks) || !Array.isArray(obj.habits)) {
+      return {
+        ok: false,
+        error: 'Invalid DAILYFLOW backup: missing tasks or habits arrays.',
+      };
+    }
+
+    const sanitized = sanitizeState(obj, todayStr);
+    return {
+      ok: true,
+      state: sanitized,
+      summary: {
+        taskCount: sanitized.tasks.length,
+        habitCount: sanitized.habits.length,
+        completionCount: Object.keys(sanitized.taskCompletions).length,
+        habitLogCount: Object.keys(sanitized.habitLogs).length,
+      },
+    };
+  } catch {
+    return { ok: false, error: 'Could not parse JSON file. Make sure the file is valid JSON.' };
   }
 }
 

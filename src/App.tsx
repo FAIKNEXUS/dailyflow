@@ -1,10 +1,12 @@
-import { Plus } from 'lucide-react';
+import { Plus, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { HabitFormPayload, HabitModal } from './components/HabitModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SidebarNav } from './components/SidebarNav';
 import { TaskFormPayload, TaskModal } from './components/TaskModal';
 import { ToastContainer } from './components/ToastContainer';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   DailyFlowState,
   Habit,
@@ -15,12 +17,15 @@ import {
   UserSettings,
 } from './types/dailyflow';
 import { toLocalDateStr } from './utils/dateUtils';
+import { idbCreateSnapshot, idbLoadState, idbSaveState } from './utils/idbBackup';
 import {
   createEmptyState,
   createInitialSeedState,
   getAllCategories,
-  loadDailyFlowState,
+  loadDailyFlowStateWithMeta,
+  sanitizeState,
   saveDailyFlowState,
+  validateAndParseBackup,
 } from './utils/storage';
 import {
   getOccurrencesForDate,
@@ -38,12 +43,47 @@ type PendingConfirm =
   | { kind: 'delete-task'; task: Task }
   | { kind: 'delete-habit'; habit: Habit }
   | { kind: 'reset-demo' }
-  | { kind: 'clear-all' };
+  | { kind: 'clear-all' }
+  | {
+      kind: 'import-backup';
+      importedState: DailyFlowState;
+      summary: {
+        taskCount: number;
+        habitCount: number;
+        completionCount: number;
+        habitLogCount: number;
+      };
+    };
+
+const VALID_SECTIONS: NavSection[] = [
+  'dashboard',
+  'tasks',
+  'habits',
+  'calendar',
+  'analytics',
+  'settings',
+];
+
+function getSectionFromHash(): NavSection {
+  if (typeof window === 'undefined') return 'dashboard';
+  const cleaned = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (!cleaned) return 'dashboard';
+  return VALID_SECTIONS.includes(cleaned as NavSection) ? (cleaned as NavSection) : 'dashboard';
+}
 
 export default function App() {
   const [todayStr, setTodayStr] = useState<string>(() => toLocalDateStr());
-  const [state, setState] = useState<DailyFlowState>(() => loadDailyFlowState(toLocalDateStr()));
-  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const initialLoadRef = useRef<ReturnType<typeof loadDailyFlowStateWithMeta> | null>(null);
+  if (!initialLoadRef.current) {
+    initialLoadRef.current = loadDailyFlowStateWithMeta(toLocalDateStr());
+  }
+
+  const [state, setState] = useState<DailyFlowState>(() => initialLoadRef.current!.state);
+  const [activeSection, setActiveSection] = useState<NavSection>(() => getSectionFromHash());
+  const isOnline = useOnlineStatus();
+  const [swStatus, setSwStatus] = useState<'active' | 'unsupported' | 'checking'>(() =>
+    typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? 'checking' : 'unsupported'
+  );
 
   // Modals & Confirmation state
   const [taskModalOpen, setTaskModalOpen] = useState(false);
@@ -56,6 +96,8 @@ export default function App() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const firedRemindersRef = useRef<Set<string>>(new Set());
+  const stateRef = useRef<DailyFlowState>(state);
+  stateRef.current = state;
 
   const pushToast = useCallback(
     (title: string, description?: string, variant: ToastMessage['variant'] = 'success') => {
@@ -72,10 +114,117 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Auto-persist every state change to localStorage
+  // Hash-based navigation for browser Back/Forward & refresh safety on GitHub Pages
+  const navigateToSection = useCallback((section: NavSection) => {
+    setActiveSection(section);
+    const targetHash = section === 'dashboard' ? '#/' : `#/${section}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  }, []);
+
   useEffect(() => {
-    saveDailyFlowState(state);
-  }, [state]);
+    const onHashChange = () => {
+      setActiveSection(getSectionFromHash());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Recover from IndexedDB if localStorage was missing or corrupted
+  useEffect(() => {
+    const meta = initialLoadRef.current;
+    if (!meta) return;
+
+    if (meta.source === 'corrupted-fallback') {
+      void idbLoadState().then((idbState) => {
+        if (idbState) {
+          const recovered = sanitizeState(idbState, todayStr);
+          setState(recovered);
+          saveDailyFlowState(recovered);
+          pushToast(
+            'Data recovered',
+            'Restored your latest workspace from backup storage.',
+            'info'
+          );
+        } else {
+          pushToast(
+            'Storage format error',
+            'Corrupted data was backed up locally before loading a safe workspace.',
+            'warning'
+          );
+        }
+      });
+    } else if (meta.source === 'seed') {
+      void idbLoadState().then((idbState) => {
+        if (idbState && (idbState.tasks.length > 0 || idbState.habits.length > 0)) {
+          const recovered = sanitizeState(idbState, todayStr);
+          setState(recovered);
+          saveDailyFlowState(recovered);
+        }
+      });
+    }
+  }, [todayStr, pushToast]);
+
+  // Dual-layer persistence: save synchronously to localStorage + mirror to IndexedDB
+  useEffect(() => {
+    const saved = saveDailyFlowState(state);
+    if (!saved) {
+      pushToast('Storage warning', 'Could not write to browser localStorage.', 'warning');
+    }
+    void idbSaveState(state);
+  }, [state, pushToast]);
+
+  // Flush persistence on tab hide / PWA suspend
+  useEffect(() => {
+    const flushState = () => {
+      saveDailyFlowState(stateRef.current);
+      void idbSaveState(stateRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushState();
+    };
+    window.addEventListener('pagehide', flushState);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushState);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // Monitor Service Worker readiness & PWA lifecycle events
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) {
+      setSwStatus('unsupported');
+      return;
+    }
+
+    let cancelled = false;
+    navigator.serviceWorker.ready
+      .then(() => {
+        if (!cancelled) setSwStatus('active');
+      })
+      .catch(() => {
+        if (!cancelled) setSwStatus('unsupported');
+      });
+
+    const onOfflineReady = () => {
+      setSwStatus('active');
+      pushToast('Ready for offline use', 'DAILYFLOW assets are cached locally.', 'info');
+    };
+    const onUpdateAvailable = () => {
+      pushToast('App updated', 'Latest version is ready. Your local data is preserved.', 'info');
+    };
+
+    window.addEventListener('dailyflow:pwa-offline-ready', onOfflineReady);
+    window.addEventListener('dailyflow:pwa-update-available', onUpdateAvailable);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('dailyflow:pwa-offline-ready', onOfflineReady);
+      window.removeEventListener('dailyflow:pwa-update-available', onUpdateAvailable);
+    };
+  }, [pushToast]);
 
   // Keep todayStr updated across midnight & check task reminders every 30s
   useEffect(() => {
@@ -105,7 +254,11 @@ export default function App() {
           const reminderKey = `${occ.task.id}::${currentDay}::${currentHHMM}`;
           if (!firedRemindersRef.current.has(reminderKey)) {
             firedRemindersRef.current.add(reminderKey);
-            pushToast(`Reminder: ${occ.task.title}`, `Scheduled for ${occ.task.time || currentHHMM}`, 'warning');
+            pushToast(
+              `Reminder: ${occ.task.title}`,
+              `Scheduled for ${occ.task.time || currentHHMM}`,
+              'warning'
+            );
             if ('Notification' in window && Notification.permission === 'granted') {
               try {
                 new Notification(`DAILYFLOW Reminder`, {
@@ -345,54 +498,71 @@ export default function App() {
   };
 
   const handleImportData = (rawJson: string) => {
-    try {
-      const parsed = JSON.parse(rawJson);
-      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tasks)) {
-        pushToast('Invalid backup file', 'Expected a valid DAILYFLOW JSON export.', 'warning');
-        return;
-      }
-      setState({
-        version: 1,
-        tasks: parsed.tasks,
-        taskCompletions: parsed.taskCompletions || {},
-        habits: Array.isArray(parsed.habits) ? parsed.habits : [],
-        habitLogs: parsed.habitLogs || {},
-        customCategories: Array.isArray(parsed.customCategories) ? parsed.customCategories : [],
-        settings: {
-          userName: parsed.settings?.userName || state.settings.userName,
-          weekStartsOn: parsed.settings?.weekStartsOn === 'sunday' ? 'sunday' : 'monday',
-          enableReminders:
-            typeof parsed.settings?.enableReminders === 'boolean'
-              ? parsed.settings.enableReminders
-              : true,
-        },
-      });
-      pushToast('Backup restored', 'Your tasks, habits, and history have been loaded.', 'success');
-    } catch {
-      pushToast('Import failed', 'Could not parse JSON file.', 'warning');
+    const validation = validateAndParseBackup(rawJson, todayStr);
+    if (!validation.ok || !validation.state || !validation.summary) {
+      pushToast(
+        'Invalid backup file',
+        validation.error || 'Expected a valid DAILYFLOW JSON backup.',
+        'warning'
+      );
+      return;
     }
+
+    setPendingConfirm({
+      kind: 'import-backup',
+      importedState: validation.state,
+      summary: validation.summary,
+    });
   };
 
   const handleConfirmAction = () => {
     if (!pendingConfirm) return;
     if (pendingConfirm.kind === 'delete-task') {
       const taskToDelete = pendingConfirm.task;
-      setState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.filter((t) => t.id !== taskToDelete.id),
-      }));
+      void idbCreateSnapshot('before-delete-task', state);
+      setState((prev) => {
+        const prefix = `${taskToDelete.id}::`;
+        const cleanedCompletions: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev.taskCompletions)) {
+          if (!k.startsWith(prefix)) cleanedCompletions[k] = v;
+        }
+        return {
+          ...prev,
+          tasks: prev.tasks.filter((t) => t.id !== taskToDelete.id),
+          taskCompletions: cleanedCompletions,
+        };
+      });
       pushToast('Task deleted', taskToDelete.title, 'info');
     } else if (pendingConfirm.kind === 'delete-habit') {
       const habitToDelete = pendingConfirm.habit;
-      setState((prev) => ({
-        ...prev,
-        habits: prev.habits.filter((h) => h.id !== habitToDelete.id),
-      }));
+      void idbCreateSnapshot('before-delete-habit', state);
+      setState((prev) => {
+        const prefix = `${habitToDelete.id}::`;
+        const cleanedLogs: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev.habitLogs)) {
+          if (!k.startsWith(prefix)) cleanedLogs[k] = v;
+        }
+        return {
+          ...prev,
+          habits: prev.habits.filter((h) => h.id !== habitToDelete.id),
+          habitLogs: cleanedLogs,
+        };
+      });
       pushToast('Habit deleted', habitToDelete.title, 'info');
+    } else if (pendingConfirm.kind === 'import-backup') {
+      void idbCreateSnapshot('before-import', state);
+      setState(pendingConfirm.importedState);
+      pushToast(
+        'Backup restored',
+        `Loaded ${pendingConfirm.summary.taskCount} tasks and ${pendingConfirm.summary.habitCount} habits.`,
+        'success'
+      );
     } else if (pendingConfirm.kind === 'reset-demo') {
+      void idbCreateSnapshot('before-reset-demo', state);
       setState(createInitialSeedState(todayStr));
       pushToast('Starter data restored', 'Sample tasks and habits have been reset.', 'info');
     } else if (pendingConfirm.kind === 'clear-all') {
+      void idbCreateSnapshot('before-clear-all', state);
       setState(createEmptyState(state.settings.userName));
       pushToast('All data cleared', 'Started with a clean workspace.', 'info');
     }
@@ -400,12 +570,15 @@ export default function App() {
   };
 
   const confirmDialogCopy = useMemo(() => {
-    if (!pendingConfirm) return { title: '', message: '', label: 'Confirm' };
+    if (!pendingConfirm) {
+      return { title: '', message: '', label: 'Confirm', tone: 'danger' as const };
+    }
     if (pendingConfirm.kind === 'delete-task') {
       return {
         title: 'Delete Task',
-        message: `Are you sure you want to delete "${pendingConfirm.task.title}"? This removes its schedule rule permanently.`,
+        message: `Are you sure you want to delete "${pendingConfirm.task.title}"? This removes its schedule rule and completion logs.`,
         label: 'Delete Task',
+        tone: 'danger' as const,
       };
     }
     if (pendingConfirm.kind === 'delete-habit') {
@@ -413,6 +586,16 @@ export default function App() {
         title: 'Delete Habit',
         message: `Are you sure you want to delete "${pendingConfirm.habit.title}" and its streak history?`,
         label: 'Delete Habit',
+        tone: 'danger' as const,
+      };
+    }
+    if (pendingConfirm.kind === 'import-backup') {
+      const { summary } = pendingConfirm;
+      return {
+        title: 'Replace Workspace with Backup?',
+        message: `This backup contains ${summary.taskCount} tasks (${summary.completionCount} completion logs) and ${summary.habitCount} habits (${summary.habitLogCount} check-ins). Applying it will replace your current workspace (an automatic safety snapshot is saved first).`,
+        label: 'Restore Backup',
+        tone: 'primary' as const,
       };
     }
     if (pendingConfirm.kind === 'reset-demo') {
@@ -421,6 +604,7 @@ export default function App() {
         message:
           'This will replace your current tasks and habits with the starter sample dataset. Export a backup first if you want to keep current records.',
         label: 'Restore Data',
+        tone: 'danger' as const,
       };
     }
     return {
@@ -428,6 +612,7 @@ export default function App() {
       message:
         'This will permanently remove all tasks, habits, and completion history from local storage.',
       label: 'Clear Everything',
+      tone: 'danger' as const,
     };
   }, [pendingConfirm]);
 
@@ -436,20 +621,21 @@ export default function App() {
       {/* Sidebar & Mobile Bottom Navigation */}
       <SidebarNav
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={navigateToSection}
         onOpenNewTask={() => openNewTaskModal(todayStr)}
         pendingTodayCount={pendingTodayCount}
         userName={state.settings.userName}
+        isOnline={isOnline}
       />
 
       {/* Main Viewport */}
       <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-8">
         {/* Non-sticky Compact Mobile Header */}
-        <header className="lg:hidden flex items-center justify-between gap-4 px-4 pt-4 pb-2">
+        <header className="lg:hidden flex items-center justify-between gap-2 px-4 pt-4 pb-2">
           <button
             type="button"
-            onClick={() => setActiveSection('dashboard')}
-            className="flex items-center gap-2 text-left"
+            onClick={() => navigateToSection('dashboard')}
+            className="flex items-center gap-2 text-left shrink-0"
           >
             <span className="w-7 h-7 rounded-lg df-accent-gradient flex items-center justify-center text-white font-display font-bold text-xs">
               DF
@@ -459,14 +645,26 @@ export default function App() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => openNewTaskModal(todayStr)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl df-accent-gradient text-xs font-medium text-white whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Task</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isOnline && (
+              <span
+                title="Offline mode"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/25 text-[11px] text-amber-200"
+              >
+                <WifiOff className="w-3 h-3" />
+                <span>Offline</span>
+              </span>
+            )}
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => openNewTaskModal(todayStr)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl df-accent-gradient text-xs font-medium text-white whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Task</span>
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 lg:pt-7">
@@ -491,7 +689,7 @@ export default function App() {
                 })
               }
               onToggleHabit={handleToggleHabit}
-              onNavigate={setActiveSection}
+              onNavigate={navigateToSection}
             />
           )}
 
@@ -546,6 +744,8 @@ export default function App() {
           {activeSection === 'settings' && (
             <SettingsView
               state={state}
+              isOnline={isOnline}
+              swStatus={swStatus}
               onUpdateSettings={handleUpdateSettings}
               onAddCategory={handleAddCategory}
               onRemoveCategory={handleRemoveCategory}
@@ -582,6 +782,7 @@ export default function App() {
         title={confirmDialogCopy.title}
         message={confirmDialogCopy.message}
         confirmLabel={confirmDialogCopy.label}
+        tone={confirmDialogCopy.tone}
         onConfirm={handleConfirmAction}
         onCancel={() => setPendingConfirm(null)}
       />

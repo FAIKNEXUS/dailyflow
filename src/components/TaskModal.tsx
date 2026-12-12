@@ -75,6 +75,10 @@ export function TaskModal({
     setError('');
   }, [isOpen, editingTask, defaultDate, categories]);
 
+  const availableCategories = Array.from(
+    new Set(editingTask?.category ? [...categories, editingTask.category] : categories)
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -232,7 +236,7 @@ export function TaskModal({
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c1326] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-indigo-400"
                 >
-                  {categories.map((c) => (
+                  {availableCategories.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>

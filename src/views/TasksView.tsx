@@ -1,5 +1,5 @@
 import { Edit3, Plus, Repeat, Search, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { TaskRow } from '../components/TaskRow';
 import { RecurrenceType, Task, TaskOccurrence, TaskPriority } from '../types/dailyflow';
 import { formatShortDate, formatTime12h, WEEKDAY_LABELS } from '../utils/dateUtils';
@@ -41,6 +41,7 @@ export function TasksView({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [recurrenceFilter, setRecurrenceFilter] = useState<'all' | RecurrenceType>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'time' | 'priority' | 'status' | 'title'>('time');
 
   // Quick-add state
   const [quickTitle, setQuickTitle] = useState('');
@@ -49,13 +50,22 @@ export function TasksView({
   const [newCategoryName, setNewCategoryName] = useState('');
   const [showCatInput, setShowCatInput] = useState(false);
 
+  useEffect(() => {
+    if (!categories.includes(quickCategory)) {
+      setQuickCategory(categories[0] || 'Personal');
+    }
+    if (categoryFilter !== 'all' && !categories.includes(categoryFilter)) {
+      setCategoryFilter('all');
+    }
+  }, [categories, quickCategory, categoryFilter]);
+
   const dateOccurrences: TaskOccurrence[] = useMemo(() => {
     return getOccurrencesForDate(tasks, selectedDate, todayStr, taskCompletions);
   }, [tasks, selectedDate, todayStr, taskCompletions]);
 
   const filteredOccurrences = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return dateOccurrences.filter((occ) => {
+    const list = dateOccurrences.filter((occ) => {
       if (statusFilter !== 'all' && occ.status !== statusFilter) return false;
       if (categoryFilter !== 'all' && occ.task.category !== categoryFilter) return false;
       if (
@@ -67,7 +77,22 @@ export function TasksView({
       }
       return true;
     });
-  }, [dateOccurrences, statusFilter, categoryFilter, searchQuery]);
+
+    if (sortBy === 'time') return list;
+
+    const priorityRank = { high: 0, medium: 1, low: 2 };
+    const statusRank = { missed: 0, pending: 1, completed: 2 };
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'priority') {
+        return priorityRank[a.task.priority] - priorityRank[b.task.priority];
+      }
+      if (sortBy === 'status') {
+        return statusRank[a.status] - statusRank[b.status];
+      }
+      return a.task.title.localeCompare(b.task.title);
+    });
+  }, [dateOccurrences, statusFilter, categoryFilter, searchQuery, sortBy]);
 
   const filteredRules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -227,6 +252,18 @@ export function TasksView({
                   onChange={(e) => setSelectedDate(e.target.value || todayStr)}
                   className="px-3 py-2 rounded-xl bg-[#0c1326] border border-white/[0.1] text-xs font-mono-num text-white focus:outline-none focus:border-indigo-400"
                 />
+
+                <select
+                  aria-label="Sort tasks"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'time' | 'priority' | 'status' | 'title')}
+                  className="px-3 py-2 rounded-xl bg-[#0c1326] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-indigo-400"
+                >
+                  <option value="time">Sort: Time</option>
+                  <option value="priority">Sort: Priority</option>
+                  <option value="status">Sort: Status</option>
+                  <option value="title">Sort: Title</option>
+                </select>
 
                 <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]">
                   {(['all', 'pending', 'completed', 'missed'] as const).map((status) => (

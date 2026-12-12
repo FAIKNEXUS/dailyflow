@@ -114,31 +114,45 @@ export function getHabitStats(
   habitLogs: Record<string, string>,
   todayStr: string
 ): HabitStreakStats {
+  const prefix = `${habit.id}::`;
+  const loggedDates: string[] = [];
+
+  for (const key of Object.keys(habitLogs)) {
+    if (key.startsWith(prefix) && habitLogs[key]) {
+      const datePart = key.slice(prefix.length);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+        loggedDates.push(datePart);
+      }
+    }
+  }
+
+  loggedDates.sort();
+
   // Current streak: consecutive days ending today (or yesterday if today is not yet logged)
   let currentStreak = 0;
   const todayLogged = Boolean(habitLogs[getRecordKey(habit.id, todayStr)]);
   let cursor = todayLogged ? todayStr : addDays(todayStr, -1);
 
-  for (let i = 0; i < 365; i++) {
-    if (habitLogs[getRecordKey(habit.id, cursor)]) {
-      currentStreak += 1;
-      cursor = addDays(cursor, -1);
-    } else {
-      break;
-    }
+  while (habitLogs[getRecordKey(habit.id, cursor)]) {
+    currentStreak += 1;
+    cursor = addDays(cursor, -1);
   }
 
-  // Best streak & 30-day consistency
-  const last90 = getLastNDays(todayStr, 90);
+  // All-time best streak across all logged dates for this habit
   let bestStreak = 0;
   let running = 0;
-  for (const day of last90) {
-    if (habitLogs[getRecordKey(habit.id, day)]) {
+  let prevDate: string | null = null;
+
+  for (const dateStr of loggedDates) {
+    if (prevDate && addDays(prevDate, 1) === dateStr) {
       running += 1;
-      if (running > bestStreak) bestStreak = running;
+    } else if (prevDate === dateStr) {
+      continue;
     } else {
-      running = 0;
+      running = 1;
     }
+    if (running > bestStreak) bestStreak = running;
+    prevDate = dateStr;
   }
   if (currentStreak > bestStreak) bestStreak = currentStreak;
 

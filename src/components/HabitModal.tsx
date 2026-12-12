@@ -75,6 +75,10 @@ export function HabitModal({
     onClose();
   };
 
+  const availableCategories = Array.from(
+    new Set(editingHabit?.category ? [...categories, editingHabit.category] : categories)
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
@@ -150,7 +154,7 @@ export function HabitModal({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#0c1326] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-indigo-400"
               >
-                {categories.map((c) => (
+                {availableCategories.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>

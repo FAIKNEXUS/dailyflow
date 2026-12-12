@@ -1,9 +1,13 @@
-import { Download, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { ChangeEvent, FormEvent, useRef, useState } from 'react';
+import { Download, Plus, RotateCcw, ShieldCheck, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { PWAInstallButton } from '../components/PWAInstallButton';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { DailyFlowState, DEFAULT_CATEGORIES, UserSettings } from '../types/dailyflow';
 
 interface SettingsViewProps {
   state: DailyFlowState;
+  isOnline: boolean;
+  swStatus: 'active' | 'unsupported' | 'checking';
   onUpdateSettings: (next: Partial<UserSettings>) => void;
   onAddCategory: (name: string) => void;
   onRemoveCategory: (name: string) => void;
@@ -15,6 +19,8 @@ interface SettingsViewProps {
 
 export function SettingsView({
   state,
+  isOnline,
+  swStatus,
   onUpdateSettings,
   onAddCategory,
   onRemoveCategory,
@@ -25,7 +31,15 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [nameInput, setNameInput] = useState(state.settings.userName);
   const [newCategory, setNewCategory] = useState('');
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { isInstalled } = usePWAInstall();
+
+  useEffect(() => {
+    setNameInput(state.settings.userName);
+  }, [state.settings.userName]);
 
   const handleSaveName = (e: FormEvent) => {
     e.preventDefault();
@@ -64,7 +78,8 @@ export function SettingsView({
       Notification.permission === 'default'
     ) {
       try {
-        await Notification.requestPermission();
+        const perm = await Notification.requestPermission();
+        setNotifPermission(perm);
       } catch {
         // Browser blocked or unsupported; in-app reminders still work
       }
@@ -77,7 +92,7 @@ export function SettingsView({
       <div>
         <h1 className="text-2xl font-display font-bold text-white">Settings</h1>
         <p className="text-sm text-slate-400 mt-0.5">
-          Personalize your workspace, categories, reminders, and local backup data.
+          Personalize your workspace, categories, reminders, offline app status, and local backups.
         </p>
       </div>
 
@@ -131,16 +146,21 @@ export function SettingsView({
           </div>
 
           <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.07]">
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-white">Task Reminders</p>
-              <p className="text-xs text-slate-400 mt-0.5">In-app alerts at reminder time</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {notifPermission === 'denied'
+                  ? 'Browser notifications blocked; in-app alerts active'
+                  : 'In-app and OS alerts at reminder time'}
+              </p>
             </div>
             <button
               type="button"
               role="switch"
+              aria-label="Toggle task reminders"
               aria-checked={state.settings.enableReminders}
               onClick={handleToggleReminders}
-              className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer ${
+              className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
                 state.settings.enableReminders ? 'df-accent-gradient' : 'bg-white/[0.14]'
               }`}
             >
@@ -150,6 +170,62 @@ export function SettingsView({
                 }`}
               />
             </button>
+          </div>
+        </div>
+      </section>
+
+      {/* PWA & Offline Readiness */}
+      <section className="df-glass rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-display font-semibold text-white">
+              App Installation &amp; Offline Support
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              DAILYFLOW saves locally and runs offline after your first online visit caches app
+              assets.
+            </p>
+          </div>
+          <div className="shrink-0">
+            <PWAInstallButton compact />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.07] flex items-center gap-2.5">
+            {isOnline ? (
+              <Wifi className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
+            )}
+            <div>
+              <p className="text-slate-400">Connection</p>
+              <p className="text-white font-medium mt-0.5">{isOnline ? 'Online' : 'Offline Mode'}</p>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.07] flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-indigo-300 shrink-0" />
+            <div>
+              <p className="text-slate-400">Offline Cache</p>
+              <p className="text-white font-medium mt-0.5">
+                {swStatus === 'active'
+                  ? 'Service Worker Ready'
+                  : swStatus === 'unsupported'
+                    ? 'Browser Not Supported'
+                    : 'Initializing...'}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.07] flex items-center gap-2.5">
+            <Download className="w-4 h-4 text-purple-300 shrink-0" />
+            <div>
+              <p className="text-slate-400">Launch Mode</p>
+              <p className="text-white font-medium mt-0.5">
+                {isInstalled ? 'Installed Standalone App' : 'Browser Tab'}
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -218,10 +294,11 @@ export function SettingsView({
       <section className="df-glass rounded-2xl p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-display font-semibold text-white">
-            Data &amp; Local Storage
+            Data &amp; Local Backup
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            All tasks, habits, and completion history are saved automatically in your browser.
+            Tasks, habits, and completion history are stored immediately in localStorage with an
+            automatic IndexedDB mirror. Export and import work offline.
           </p>
         </div>
 
@@ -246,7 +323,7 @@ export function SettingsView({
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/json"
+            accept="application/json,.json"
             onChange={handleFileChange}
             className="hidden"
           />

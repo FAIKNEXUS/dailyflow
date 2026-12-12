@@ -6,8 +6,10 @@ import {
   LayoutDashboard,
   Plus,
   Settings,
+  WifiOff,
 } from 'lucide-react';
 import { NavSection } from '../types/dailyflow';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarNavProps {
   activeSection: NavSection;
@@ -15,6 +17,7 @@ interface SidebarNavProps {
   onOpenNewTask: () => void;
   pendingTodayCount: number;
   userName: string;
+  isOnline: boolean;
 }
 
 const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
@@ -32,6 +35,7 @@ export function SidebarNav({
   onOpenNewTask,
   pendingTodayCount,
   userName,
+  isOnline,
 }: SidebarNavProps) {
   return (
     <>
@@ -100,10 +104,21 @@ export function SidebarNav({
             })}
           </nav>
 
-          {/* Subtle User Context & Shortcut Hint */}
-          <div className="pt-3 border-t border-white/[0.07] px-2 flex items-center justify-between text-xs text-slate-400">
-            <span className="truncate max-w-[130px]">{userName}</span>
-            <span className="font-mono-num text-slate-500">Press N</span>
+          {/* Install Button & Offline Status */}
+          <div className="space-y-2.5 pt-3 border-t border-white/[0.07]">
+            <PWAInstallButton />
+
+            {!isOnline && (
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/20 text-xs text-amber-200">
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Offline · Saved locally</span>
+              </div>
+            )}
+
+            <div className="px-2 flex items-center justify-between text-xs text-slate-400">
+              <span className="truncate max-w-[130px]">{userName}</span>
+              <span className="font-mono-num text-slate-500">Press N</span>
+            </div>
           </div>
         </div>
       </aside>
