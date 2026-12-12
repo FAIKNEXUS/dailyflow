@@ -4,8 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1];
+  const isUserOrOrgPages = repoName?.toLowerCase().endsWith('.github.io');
+  const buildBase = repoName ? (isUserOrOrgPages ? '/' : `/${repoName}/`) : './';
+
   return {
+    base: command === 'build' ? buildBase : '/',
     plugins: [
       react(),
       tailwindcss(),
