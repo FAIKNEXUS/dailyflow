@@ -249,6 +249,7 @@ export function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
   const obj = raw as Record<string, unknown>;
   const nowIso = new Date().toISOString();
 
+  const seenTaskIds = new Set<string>();
   const tasks: Task[] = Array.isArray(obj.tasks)
     ? obj.tasks
         .filter(
@@ -256,27 +257,55 @@ export function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
             Boolean(t) &&
             typeof t === 'object' &&
             typeof (t as Record<string, unknown>).id === 'string' &&
+            String((t as Record<string, unknown>).id).trim().length > 0 &&
             typeof (t as Record<string, unknown>).title === 'string' &&
             String((t as Record<string, unknown>).title).trim().length > 0
         )
-        .map((t) => ({
-          id: String(t.id),
-          title: String(t.title).trim(),
-          description: typeof t.description === 'string' ? t.description : '',
-          time: typeof t.time === 'string' ? t.time : '',
-          category:
-            typeof t.category === 'string' && t.category.trim() ? t.category.trim() : 'Personal',
-          priority: normalizePriority(t.priority),
-          recurrence: normalizeRecurrence(t.recurrence),
-          scheduledDate: isValidDateStr(t.scheduledDate) ? t.scheduledDate : todayStr,
-          repeatDays: Array.isArray(t.repeatDays)
-            ? t.repeatDays.filter((d): d is number => typeof d === 'number' && d >= 0 && d <= 6)
-            : [],
-          reminderTime: typeof t.reminderTime === 'string' ? t.reminderTime : '',
-          createdAt: typeof t.createdAt === 'string' ? t.createdAt : nowIso,
-        }))
+        .map((t, idx) => {
+          let id = String(t.id).trim();
+          if (seenTaskIds.has(id)) {
+            let suffix = idx + 1;
+            while (seenTaskIds.has(`${id}-copy-${suffix}`)) {
+              suffix += 1;
+            }
+            id = `${id}-copy-${suffix}`;
+          }
+          seenTaskIds.add(id);
+
+          const scheduledDate = isValidDateStr(t.scheduledDate) ? t.scheduledDate : todayStr;
+          const recurrence = normalizeRecurrence(t.recurrence);
+          let repeatDays = Array.isArray(t.repeatDays)
+            ? Array.from(
+                new Set(
+                  t.repeatDays.filter(
+                    (d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6
+                  )
+                )
+              ).sort()
+            : [];
+          if (recurrence === 'weekly' && repeatDays.length === 0) {
+            const [y, m, d] = scheduledDate.split('-').map(Number);
+            repeatDays = [new Date(y, (m || 1) - 1, d || 1, 12, 0, 0).getDay()];
+          }
+
+          return {
+            id,
+            title: String(t.title).trim(),
+            description: typeof t.description === 'string' ? t.description : '',
+            time: typeof t.time === 'string' ? t.time : '',
+            category:
+              typeof t.category === 'string' && t.category.trim() ? t.category.trim() : 'Personal',
+            priority: normalizePriority(t.priority),
+            recurrence,
+            scheduledDate,
+            repeatDays,
+            reminderTime: typeof t.reminderTime === 'string' ? t.reminderTime : '',
+            createdAt: typeof t.createdAt === 'string' ? t.createdAt : nowIso,
+          };
+        })
     : [];
 
+  const seenHabitIds = new Set<string>();
   const habits: Habit[] = Array.isArray(obj.habits)
     ? obj.habits
         .filter(
@@ -284,18 +313,31 @@ export function sanitizeState(raw: unknown, todayStr: string): DailyFlowState {
             Boolean(h) &&
             typeof h === 'object' &&
             typeof (h as Record<string, unknown>).id === 'string' &&
+            String((h as Record<string, unknown>).id).trim().length > 0 &&
             typeof (h as Record<string, unknown>).title === 'string' &&
             String((h as Record<string, unknown>).title).trim().length > 0
         )
-        .map((h) => ({
-          id: String(h.id),
-          title: String(h.title).trim(),
-          description: typeof h.description === 'string' ? h.description : '',
-          targetTime: typeof h.targetTime === 'string' ? h.targetTime : '',
-          category:
-            typeof h.category === 'string' && h.category.trim() ? h.category.trim() : 'Personal',
-          createdAt: typeof h.createdAt === 'string' ? h.createdAt : nowIso,
-        }))
+        .map((h, idx) => {
+          let id = String(h.id).trim();
+          if (seenHabitIds.has(id)) {
+            let suffix = idx + 1;
+            while (seenHabitIds.has(`${id}-copy-${suffix}`)) {
+              suffix += 1;
+            }
+            id = `${id}-copy-${suffix}`;
+          }
+          seenHabitIds.add(id);
+
+          return {
+            id,
+            title: String(h.title).trim(),
+            description: typeof h.description === 'string' ? h.description : '',
+            targetTime: typeof h.targetTime === 'string' ? h.targetTime : '',
+            category:
+              typeof h.category === 'string' && h.category.trim() ? h.category.trim() : 'Personal',
+            createdAt: typeof h.createdAt === 'string' ? h.createdAt : nowIso,
+          };
+        })
     : [];
 
   const taskCompletions = sanitizeStringRecord(obj.taskCompletions);

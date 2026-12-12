@@ -186,17 +186,25 @@ export function CalendarView({
 
                   {summary.total > 0 && (
                     <div className="space-y-1 w-full">
-                      <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            summary.missed > 0 && summary.completed < summary.total
-                              ? 'bg-rose-400'
-                              : summary.completed === summary.total
-                                ? 'bg-emerald-400'
-                                : 'df-accent-gradient'
-                          }`}
-                          style={{ width: `${Math.max(summary.rate, summary.missed > 0 ? 100 : 12)}%` }}
-                        />
+                      <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden flex">
+                        {summary.completed > 0 && (
+                          <div
+                            className="h-full bg-emerald-400"
+                            style={{ width: `${(summary.completed / summary.total) * 100}%` }}
+                          />
+                        )}
+                        {summary.missed > 0 && (
+                          <div
+                            className="h-full bg-rose-400"
+                            style={{ width: `${(summary.missed / summary.total) * 100}%` }}
+                          />
+                        )}
+                        {summary.pending > 0 && (
+                          <div
+                            className="h-full bg-indigo-400"
+                            style={{ width: `${(summary.pending / summary.total) * 100}%` }}
+                          />
+                        )}
                       </div>
                     </div>
                   )}

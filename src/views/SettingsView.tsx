@@ -30,6 +30,7 @@ export function SettingsView({
   onRequestStartBlank,
 }: SettingsViewProps) {
   const [nameInput, setNameInput] = useState(state.settings.userName);
+  const [nameError, setNameError] = useState('');
   const [newCategory, setNewCategory] = useState('');
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
@@ -39,12 +40,17 @@ export function SettingsView({
 
   useEffect(() => {
     setNameInput(state.settings.userName);
+    setNameError('');
   }, [state.settings.userName]);
 
   const handleSaveName = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = nameInput.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setNameError('Display name cannot be empty.');
+      return;
+    }
+    setNameError('');
     onUpdateSettings({ userName: trimmed });
   };
 
@@ -100,25 +106,31 @@ export function SettingsView({
       <section className="df-glass rounded-2xl p-5 sm:p-6 space-y-5">
         <h2 className="text-base font-display font-semibold text-white">Profile &amp; Preferences</h2>
 
-        <form onSubmit={handleSaveName} className="flex flex-col sm:flex-row sm:items-end gap-3">
-          <div className="flex-1 max-w-sm">
-            <label htmlFor="settings-name" className="block text-xs font-medium text-slate-300 mb-1.5">
-              Display Name
-            </label>
-            <input
-              id="settings-name"
-              type="text"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-indigo-400"
-            />
+        <form onSubmit={handleSaveName} className="space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div className="flex-1 max-w-sm">
+              <label htmlFor="settings-name" className="block text-xs font-medium text-slate-300 mb-1.5">
+                Display Name
+              </label>
+              <input
+                id="settings-name"
+                type="text"
+                value={nameInput}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  if (nameError) setNameError('');
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] border border-white/[0.1] text-sm font-medium text-white transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              Save Name
+            </button>
           </div>
-          <button
-            type="submit"
-            className="px-4 py-2.5 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] border border-white/[0.1] text-sm font-medium text-white transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
-          >
-            Save Name
-          </button>
+          {nameError && <p className="text-xs text-rose-300">{nameError}</p>}
         </form>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-white/[0.07]">

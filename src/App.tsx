@@ -216,13 +216,21 @@ export default function App() {
       pushToast('App updated', 'Latest version is ready. Your local data is preserved.', 'info');
     };
 
+    const onControllerChange = () => {
+      saveDailyFlowState(stateRef.current);
+      void idbSaveState(stateRef.current);
+      setSwStatus('active');
+    };
+
     window.addEventListener('dailyflow:pwa-offline-ready', onOfflineReady);
     window.addEventListener('dailyflow:pwa-update-available', onUpdateAvailable);
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
     return () => {
       cancelled = true;
       window.removeEventListener('dailyflow:pwa-offline-ready', onOfflineReady);
       window.removeEventListener('dailyflow:pwa-update-available', onUpdateAvailable);
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
     };
   }, [pushToast]);
 

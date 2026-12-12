@@ -165,8 +165,8 @@ export function HabitsView({
                 </div>
 
                 {/* Right: 7-Day Interactive History Grid + Actions */}
-                <div className="flex items-center justify-between lg:justify-end gap-4 pt-3 lg:pt-0 border-t lg:border-t-0 border-white/[0.06]">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 pt-3 lg:pt-0 border-t lg:border-t-0 border-white/[0.06]">
+                  <div className="flex items-center gap-1 sm:gap-1.5">
                     {last7Days.map((dayStr) => {
                       const checked = Boolean(habitLogs[getRecordKey(habit.id, dayStr)]);
                       const dt = parseLocalDate(dayStr);
@@ -179,7 +179,7 @@ export function HabitsView({
                           type="button"
                           onClick={() => onToggleHabit(habit, dayStr)}
                           title={`${habit.title} on ${dayStr}`}
-                          className={`w-8 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors cursor-pointer border ${
+                          className={`w-7 sm:w-8 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors cursor-pointer border ${
                             checked
                               ? 'bg-indigo-500/35 border-indigo-400/45 text-white'
                               : isToday
