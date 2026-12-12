@@ -1,5 +1,6 @@
 import { Download, Plus, RotateCcw, ShieldCheck, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { FaiknexusBranding } from '../components/FaiknexusBranding';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { DailyFlowState, DEFAULT_CATEGORIES, UserSettings } from '../types/dailyflow';
@@ -359,6 +360,9 @@ export function SettingsView({
           </button>
         </div>
       </section>
+
+      {/* Brand Attribution */}
+      <FaiknexusBranding variant="about" />
     </div>
   );
 }

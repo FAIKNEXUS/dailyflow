@@ -49,9 +49,12 @@ export function SidebarNav({
               onClick={() => onSelectSection('dashboard')}
               className="flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-lg"
             >
-              <span className="w-8 h-8 rounded-xl df-accent-gradient df-accent-glow flex items-center justify-center text-white font-display font-bold text-sm shrink-0">
-                DF
-              </span>
+              <img
+                src={`${import.meta.env.BASE_URL}icon.svg`}
+                alt=""
+                aria-hidden="true"
+                className="w-8 h-8 rounded-xl df-accent-glow shrink-0"
+              />
               <span className="font-display font-bold tracking-tight text-lg text-white whitespace-nowrap">
                 DAILYFLOW
               </span>

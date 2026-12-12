@@ -1,6 +1,7 @@
 import { Plus, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { FaiknexusBranding } from './components/FaiknexusBranding';
 import { HabitFormPayload, HabitModal } from './components/HabitModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SidebarNav } from './components/SidebarNav';
@@ -645,9 +646,12 @@ export default function App() {
             onClick={() => navigateToSection('dashboard')}
             className="flex items-center gap-2 text-left shrink-0"
           >
-            <span className="w-7 h-7 rounded-lg df-accent-gradient flex items-center justify-center text-white font-display font-bold text-xs">
-              DF
-            </span>
+            <img
+              src={`${import.meta.env.BASE_URL}icon.svg`}
+              alt=""
+              aria-hidden="true"
+              className="w-7 h-7 rounded-lg shrink-0"
+            />
             <span className="font-display font-bold tracking-tight text-base text-white">
               DAILYFLOW
             </span>
@@ -764,6 +768,8 @@ export default function App() {
             />
           )}
         </main>
+
+        <FaiknexusBranding variant="footer" />
       </div>
 
       {/* Modals & Toasts */}

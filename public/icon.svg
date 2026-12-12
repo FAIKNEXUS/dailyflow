@@ -1,26 +1,139 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#090f20" />
-      <stop offset="100%" stop-color="#060913" />
+    <radialGradient id="dfGlowBlue" cx="24%" cy="20%" r="60%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+      <stop offset="55%" stop-color="#3b82f6" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#060913" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="dfGlowViolet" cx="82%" cy="82%" r="58%">
+      <stop offset="0%" stop-color="#ec4899" stop-opacity="0.24" />
+      <stop offset="50%" stop-color="#8b5cf6" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#060913" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="dfTileBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e1833" />
+      <stop offset="52%" stop-color="#080e20" />
+      <stop offset="100%" stop-color="#040710" />
     </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3b82f6" />
-      <stop offset="54%" stop-color="#8b5cf6" />
+    <linearGradient id="dfGlassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30" />
+      <stop offset="45%" stop-color="#93c5fd" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0.20" />
+    </linearGradient>
+
+    <linearGradient id="dfOrbitGrad" x1="12%" y1="88%" x2="90%" y2="16%">
+      <stop offset="0%" stop-color="#8b5cf6" />
+      <stop offset="32%" stop-color="#ec4899" />
+      <stop offset="68%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+
+    <linearGradient id="dfSilverPillar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="48%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+
+    <linearGradient id="dfDBow" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="48%" stop-color="#6366f1" />
       <stop offset="100%" stop-color="#ec4899" />
     </linearGradient>
+
+    <linearGradient id="dfFlowBeam" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a855f7" />
+      <stop offset="50%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#ffffff" />
+    </linearGradient>
+
+    <linearGradient id="dfInnerGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.02" />
+    </linearGradient>
+
+    <filter id="dfSoftGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <rect x="64" y="64" width="384" height="384" rx="88" fill="url(#accent)" />
-  <rect x="76" y="76" width="360" height="360" rx="76" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="4" />
-  <text
-    x="256"
-    y="302"
-    text-anchor="middle"
-    font-family="system-ui, -apple-system, sans-serif"
-    font-weight="800"
-    font-size="168"
-    letter-spacing="-6"
-    fill="#ffffff"
-  >DF</text>
+
+  <rect width="512" height="512" rx="116" fill="url(#dfTileBg)" />
+  <rect width="512" height="512" rx="116" fill="url(#dfGlowBlue)" />
+  <rect width="512" height="512" rx="116" fill="url(#dfGlowViolet)" />
+  <rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="url(#dfGlassRim)" stroke-width="4" />
+  
+  <!-- Frosted inner glass circle -->
+  <circle cx="256" cy="256" r="158" fill="url(#dfInnerGlass)" />
+
+  <!-- Subtle full daily cycle guide ring -->
+  <circle
+    cx="256"
+    cy="256"
+    r="158"
+    fill="none"
+    stroke="rgba(148, 163, 184, 0.14)"
+    stroke-width="24"
+  />
+
+  <!-- Active 275-degree orbital momentum ring -->
+  <path
+    d="M 144.3 367.7 A 158 158 0 1 1 357.6 135.0"
+    fill="none"
+    stroke="url(#dfOrbitGrad)"
+    stroke-width="26"
+    stroke-linecap="round"
+    filter="url(#dfSoftGlow)"
+  />
+
+  <!-- Specular highlight line on the orbital arc -->
+  <path
+    d="M 144.3 367.7 A 158 158 0 1 1 357.6 135.0"
+    fill="none"
+    stroke="rgba(255, 255, 255, 0.28)"
+    stroke-width="3.5"
+    stroke-linecap="round"
+  />
+
+  <!-- Leading 4-point luminous progress star at the arc crest -->
+  <g transform="translate(362, 131)" filter="url(#dfSoftGlow)">
+    <path
+      d="M 0 -23 C 3 -6 6 -3 23 0 C 6 3 3 6 0 23 C -3 6 -6 3 -23 0 C -6 -3 -3 -6 0 -23 Z"
+      fill="#ffffff"
+    />
+  </g>
+
+  <!-- Central DAILYFLOW architectural "D" monogram + ascending flow wave -->
+  <!-- 1. Structured Silver Spine (organization & daily anchor) -->
+  <rect
+    x="176"
+    y="176"
+    width="30"
+    height="160"
+    rx="15"
+    fill="url(#dfSilverPillar)"
+  />
+
+  <!-- 2. Single continuous convex "D" bow in cyan-indigo-rose gradient -->
+  <path
+    d="M 234 191 L 256 191 C 308 191 340 218 340 256 C 340 294 308 321 256 321 L 234 321"
+    fill="none"
+    stroke="url(#dfDBow)"
+    stroke-width="28"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- 3. Rising kinetic flow wave inside the D, moving up-right toward progress -->
+  <path
+    d="M 238 274 C 258 274 272 240 298 240"
+    fill="none"
+    stroke="url(#dfFlowBeam)"
+    stroke-width="20"
+    stroke-linecap="round"
+  />
+
 </svg>
